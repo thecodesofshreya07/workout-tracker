@@ -9,9 +9,13 @@ import {
   PlusJakartaSans_600SemiBold,
   PlusJakartaSans_700Bold,
 } from '@expo-google-fonts/plus-jakarta-sans';
+import { registerWidgetTaskHandler } from 'react-native-android-widget';
 import { flushSyncQueue } from '../lib/offlineDb';
 import { AuthProvider, useAuth } from '../providers/AuthProvider';
 import { useThemeTokens } from '../theme/tokens';
+import { widgetTaskHandler } from '../widgets/widgetTaskHandler';
+
+registerWidgetTaskHandler(widgetTaskHandler);
 
 const queryClient = new QueryClient();
 

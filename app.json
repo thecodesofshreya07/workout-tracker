@@ -9,7 +9,23 @@
     "scheme": "workout-tracker",
     "plugins": [
       "expo-router",
-      "expo-font"
+      "expo-font",
+      [
+        "react-native-android-widget",
+        {
+          "widgets": [
+            {
+              "name": "TodayWorkoutWidget",
+              "label": "Today's Workout",
+              "minWidth": "250dp",
+              "minHeight": "110dp",
+              "targetCellWidth": 4,
+              "targetCellHeight": 2,
+              "description": "Shows today's planned workout and a Start button."
+            }
+          ]
+        }
+      ]
     ],
     "ios": {
       "supportsTablet": true
