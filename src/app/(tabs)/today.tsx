@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -120,7 +120,6 @@ export default function TodayScreen() {
   const [manualStart, setManualStart] = useState('07:00');
   const [manualEnd, setManualEnd] = useState('07:45');
   const [metTable, setMetTable] = useState<MetEntry[]>(DEFAULT_MET_TABLE);
-  const [selectedMetKey, setSelectedMetKey] = useState<string>('weight_training');
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
   useEffect(() => {
@@ -259,7 +258,7 @@ export default function TodayScreen() {
         .maybeSingle();
       const weightKg = Number(prof?.weight_kg) || 75;
       const metEntry =
-        metTable.find((m) => m.key === selectedMetKey) ?? metTable[0];
+        metTable.find((m) => m.key === 'weight_training') ?? metTable[0];
       const caloriesBurntEst = estimateCaloriesBurnt(
         metEntry.met,
         weightKg,
