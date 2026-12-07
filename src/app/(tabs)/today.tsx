@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -371,6 +373,10 @@ export default function TodayScreen() {
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: tokens.background }]}>
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      >
       <ScrollView
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
@@ -416,10 +422,10 @@ export default function TodayScreen() {
                 </Text>
               </View>
               <View style={styles.restPresets}>
-                {[60, 90, 120].map((sec) => (
+                {[45, 60, 90].map((sec) => (
                   <Pressable
                     key={sec}
-                    onPress={() => startRestTimer(sec)}
+                    onPress={() => setRestDuration(sec)}
                     style={[
                       styles.presetPill,
                       {
@@ -452,11 +458,23 @@ export default function TodayScreen() {
                       styles.circleAction,
                       { backgroundColor: tokens.dangerSoft },
                     ]}
-                    accessibilityLabel="Skip rest timer"
+                    accessibilityLabel="Stop rest timer"
                   >
                     <X size={14} color={tokens.danger} />
                   </Pressable>
-                ) : null}
+                ) : (
+                  <Pressable
+                    onPress={() => startRestTimer(restDuration)}
+                    style={[
+                      styles.presetPill,
+                      { backgroundColor: tokens.accent },
+                    ]}
+                  >
+                    <Text style={[styles.presetText, { color: '#FFFFFF' }]}>
+                      Rest
+                    </Text>
+                  </Pressable>
+                )}
               </View>
             </View>
           </View>
@@ -625,7 +643,6 @@ export default function TodayScreen() {
                           onPress={() => {
                             const r = Math.max(0, parseInt(repsVal, 10) || 0);
                             addSet(ex.name, r, 0);
-                            startRestTimer(restDuration);
                           }}
                         >
                           <Plus size={15} color={tokens.surface} />
@@ -774,6 +791,7 @@ export default function TodayScreen() {
           )}
         </View>
       </ScrollView>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }

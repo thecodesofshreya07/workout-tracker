@@ -89,7 +89,7 @@ export async function scheduleRestNotification(
   const id = await Notifications.scheduleNotificationAsync({
     content: {
       title: 'Rest Complete',
-      body: 'Time for your next set.',
+      body: 'Rest is finished. Time for your next workout.',
       data: { kind: 'rest-timer' },
       ...(Platform.OS === 'android' ? { channelId: 'rest-timer' } : {}),
     },

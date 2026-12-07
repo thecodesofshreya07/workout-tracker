@@ -58,11 +58,11 @@ export default function AuthScreen() {
   return (
     <KeyboardAvoidingView
       style={styles.container}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
     >
       <StatusBar style="light" />
       <View style={styles.inner}>
-        <Text style={styles.appName}>Workout Tracker</Text>
+        <Text style={styles.appName}>Evolvix</Text>
         <Text style={styles.subtitle}>
           Log training sessions, daily nutrition, and progress in one place.
         </Text>

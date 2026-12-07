@@ -21,7 +21,6 @@ import {
   Calendar,
   Dumbbell,
   Settings,
-  Utensils,
 } from 'lucide-react-native';
 import { radii, spacing, useThemeTokens } from '../../theme/tokens';
 
@@ -37,8 +36,6 @@ function FloatingTabBar({ state, emitter, navigateToTab }: TabBarProps) {
         return <Dumbbell size={size} color={color} strokeWidth={2} />;
       case 'plan':
         return <Calendar size={size} color={color} strokeWidth={2} />;
-      case 'food':
-        return <Utensils size={size} color={color} strokeWidth={2} />;
       case 'progress':
         return <BarChart3 size={size} color={color} strokeWidth={2} />;
       case 'settings':
@@ -112,7 +109,6 @@ export default function TabsLayout() {
     >
       <Tabs.Screen name="today" options={{ title: 'Today' }} />
       <Tabs.Screen name="plan" options={{ title: 'Plan' }} />
-      <Tabs.Screen name="food" options={{ title: 'Food' }} />
       <Tabs.Screen name="progress" options={{ title: 'Progress' }} />
       <Tabs.Screen name="settings" options={{ title: 'Settings' }} />
     </Tabs>

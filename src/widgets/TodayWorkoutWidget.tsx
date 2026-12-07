@@ -59,7 +59,7 @@ export function TodayWorkoutWidget({
 
       <FlexWidget
         clickAction="OPEN_URI"
-        clickActionData={{ uri: 'workout-tracker://today' }}
+        clickActionData={{ uri: 'evolvix://today' }}
         style={{
           backgroundColor: '#9B8AFB',
           borderRadius: 999,

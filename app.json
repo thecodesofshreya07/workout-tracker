@@ -1,12 +1,12 @@
 {
   "expo": {
-    "name": "workout-tracker",
-    "slug": "workout-tracker",
+    "name": "Evolvix",
+    "slug": "evolvix",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
-    "scheme": "workout-tracker",
+    "scheme": "evolvix",
     "plugins": [
       "expo-router",
       "expo-font",
