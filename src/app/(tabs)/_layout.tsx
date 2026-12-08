@@ -101,6 +101,7 @@ function FloatingTabBar({ state, emitter, navigateToTab }: TabBarProps) {
 export default function TabsLayout() {
   return (
     <Tabs
+      backBehavior="none"
       tabBar={(props) => <FloatingTabBar {...props} />}
       screenOptions={{
         headerShown: false,

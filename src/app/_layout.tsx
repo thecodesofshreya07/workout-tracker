@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
-import { ActivityIndicator, AppState, View } from 'react-native';
+import { ActivityIndicator, AppState, Text, useColorScheme, View } from 'react-native';
 import { Slot, useRouter, useSegments } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
   useFonts,
@@ -24,6 +25,8 @@ function RootNavigator() {
   const segments = useSegments();
   const router = useRouter();
   const tokens = useThemeTokens();
+  const colorScheme = useColorScheme();
+  const statusBarStyle = colorScheme === 'dark' ? 'light' : 'dark';
 
   useEffect(() => {
     if (loading) return;
@@ -55,14 +58,31 @@ function RootNavigator() {
           alignItems: 'center',
           justifyContent: 'center',
           backgroundColor: tokens.background,
+          gap: 16,
         }}
       >
+        <StatusBar style={statusBarStyle} />
+        <Text
+          style={{
+            fontFamily: 'PlusJakartaSans_700Bold',
+            fontSize: 32,
+            color: tokens.ink,
+            letterSpacing: -0.5,
+          }}
+        >
+          Evolvix
+        </Text>
         <ActivityIndicator size="large" color={tokens.accent} />
       </View>
     );
   }
 
-  return <Slot />;
+  return (
+    <>
+      <StatusBar style={statusBarStyle} />
+      <Slot />
+    </>
+  );
 }
 
 export default function RootLayout() {

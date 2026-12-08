@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -12,9 +12,10 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import {
   Check,
+  ChevronUp,
   Clock,
   Dumbbell,
   History,
@@ -22,6 +23,7 @@ import {
   Plus,
   RotateCcw,
   Timer,
+  Trash2,
   X,
 } from 'lucide-react-native';
 import {
@@ -35,6 +37,12 @@ import {
   MetEntry,
 } from '../../lib/met';
 import { getCache, setCache } from '../../lib/offlineDb';
+import {
+  loadDaySection,
+  RoutineSectionKind,
+  saveDaySection,
+  SectionExercise,
+} from '../../lib/routineSections';
 import { supabase } from '../../lib/supabase';
 import { useAuth } from '../../providers/AuthProvider';
 import { useWorkoutStore } from '../../stores/workoutStore';
@@ -121,13 +129,335 @@ export default function TodayScreen() {
   const [manualEnd, setManualEnd] = useState('07:45');
   const [metTable, setMetTable] = useState<MetEntry[]>(DEFAULT_MET_TABLE);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
-
-  useEffect(() => {
-    loadMetTable().then(setMetTable);
-  }, []);
+  const [sectionExercises, setSectionExercises] = useState<
+    Record<RoutineSectionKind, SectionExercise[]>
+  >({ warmup: [], cooldown: [] });
+  const [sectionSets, setSectionSets] = useState<
+    Record<RoutineSectionKind, Record<string, number[]>>
+  >({ warmup: {}, cooldown: {} });
+  const [sectionRepsInputs, setSectionRepsInputs] = useState<
+    Record<RoutineSectionKind, Record<string, string>>
+  >({ warmup: {}, cooldown: {} });
+  const [showAddSection, setShowAddSection] = useState<
+    Record<RoutineSectionKind, boolean>
+  >({ warmup: false, cooldown: false });
+  const [newSectionName, setNewSectionName] = useState<
+    Record<RoutineSectionKind, string>
+  >({ warmup: '', cooldown: '' });
+  const [newSectionReps, setNewSectionReps] = useState<
+    Record<RoutineSectionKind, string>
+  >({ warmup: '10', cooldown: '10' });
+  const [newSectionUnit, setNewSectionUnit] = useState<
+    Record<RoutineSectionKind, 'reps' | 'seconds'>
+  >({ warmup: 'reps', cooldown: 'reps' });
 
   const todayDow = new Date().getDay();
   const todayDateStr = new Date().toISOString().slice(0, 10);
+
+  useEffect(() => {
+    loadMetTable().then(setMetTable);
+    setSectionExercises({
+      warmup: loadDaySection('warmup', todayDow),
+      cooldown: loadDaySection('cooldown', todayDow),
+    });
+  }, [todayDow]);
+
+  useFocusEffect(
+    useCallback(() => {
+      setSectionExercises({
+        warmup: loadDaySection('warmup', todayDow),
+        cooldown: loadDaySection('cooldown', todayDow),
+      });
+    }, [todayDow])
+  );
+
+  const addSectionExercise = (kind: RoutineSectionKind) => {
+    const trimmed = newSectionName[kind].trim();
+    if (!trimmed) return;
+    const targetReps = Math.max(1, parseInt(newSectionReps[kind], 10) || 10);
+    const unit = newSectionUnit[kind];
+    const next = [
+      ...sectionExercises[kind],
+      { id: `${Date.now()}`, name: trimmed, targetReps, unit },
+    ];
+    setSectionExercises((prev) => ({ ...prev, [kind]: next }));
+    saveDaySection(kind, todayDow, next);
+    setNewSectionName((prev) => ({ ...prev, [kind]: '' }));
+    setNewSectionReps((prev) => ({ ...prev, [kind]: '10' }));
+    setShowAddSection((prev) => ({ ...prev, [kind]: false }));
+  };
+
+  const removeSectionExercise = (
+    kind: RoutineSectionKind,
+    id: string,
+    name: string
+  ) => {
+    const next = sectionExercises[kind].filter((ex) => ex.id !== id);
+    setSectionExercises((prev) => ({ ...prev, [kind]: next }));
+    saveDaySection(kind, todayDow, next);
+    setSectionSets((prev) => {
+      const copy = { ...prev[kind] };
+      delete copy[name];
+      return { ...prev, [kind]: copy };
+    });
+  };
+
+  const addSectionSet = (kind: RoutineSectionKind, name: string, reps: number) => {
+    setSectionSets((prev) => ({
+      ...prev,
+      [kind]: {
+        ...prev[kind],
+        [name]: [...(prev[kind][name] ?? []), reps],
+      },
+    }));
+  };
+
+  const removeLastSectionSet = (kind: RoutineSectionKind, name: string) => {
+    setSectionSets((prev) => {
+      const current = prev[kind][name] ?? [];
+      if (current.length === 0) return prev;
+      return {
+        ...prev,
+        [kind]: { ...prev[kind], [name]: current.slice(0, -1) },
+      };
+    });
+  };
+
+  const renderRoutineSection = (kind: RoutineSectionKind) => {
+    const title = kind === 'warmup' ? 'Warm Up' : 'Cool Down';
+    const exercises = sectionExercises[kind];
+    const setsMap = sectionSets[kind];
+    const repsMap = sectionRepsInputs[kind];
+    const isAdding = showAddSection[kind];
+
+    return (
+      <View style={[styles.card, { backgroundColor: tokens.surface }]}>
+        <View style={styles.cardHeader}>
+          <View style={[styles.iconBadge, { backgroundColor: tokens.accentSoft }]}>
+            <RotateCcw size={18} color={tokens.accent} />
+          </View>
+          <Text style={[styles.cardTitle, { color: tokens.ink, flex: 1 }]}>
+            {title}
+          </Text>
+          <Pressable
+            onPress={() =>
+              setShowAddSection((prev) => ({ ...prev, [kind]: !prev[kind] }))
+            }
+            style={[styles.circleAction, { backgroundColor: tokens.surfaceElevated }]}
+          >
+            {isAdding ? (
+              <X size={16} color={tokens.ink} />
+            ) : (
+              <Plus size={16} color={tokens.accent} />
+            )}
+          </Pressable>
+        </View>
+
+        {isAdding && (
+          <View style={{ gap: spacing.xs, marginBottom: spacing.sm }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.xs }}>
+              <TextInput
+                style={[
+                  styles.input,
+                  {
+                    flex: 2,
+                    backgroundColor: tokens.surfaceElevated,
+                    color: tokens.ink,
+                    borderColor: tokens.border,
+                  },
+                ]}
+                placeholder="Exercise name"
+                placeholderTextColor={tokens.mutedText}
+                value={newSectionName[kind]}
+                onChangeText={(t) =>
+                  setNewSectionName((prev) => ({ ...prev, [kind]: t }))
+                }
+              />
+              <TextInput
+                style={[
+                  styles.input,
+                  {
+                    flex: 1,
+                    backgroundColor: tokens.surfaceElevated,
+                    color: tokens.ink,
+                    borderColor: tokens.border,
+                  },
+                ]}
+                placeholder={newSectionUnit[kind] === 'seconds' ? 'Seconds' : 'Reps'}
+                placeholderTextColor={tokens.mutedText}
+                keyboardType="numeric"
+                value={newSectionReps[kind]}
+                onChangeText={(t) =>
+                  setNewSectionReps((prev) => ({ ...prev, [kind]: t }))
+                }
+              />
+            </View>
+            <View style={{ flexDirection: 'row', gap: spacing.xs }}>
+              {(['reps', 'seconds'] as const).map((u) => {
+                const active = newSectionUnit[kind] === u;
+                return (
+                  <Pressable
+                    key={u}
+                    onPress={() =>
+                      setNewSectionUnit((prev) => ({ ...prev, [kind]: u }))
+                    }
+                    style={{
+                      flex: 1,
+                      paddingVertical: 6,
+                      borderRadius: radii.sm,
+                      alignItems: 'center',
+                      backgroundColor: active
+                        ? tokens.accentSoft
+                        : tokens.surfaceElevated,
+                    }}
+                  >
+                    <Text
+                      style={{
+                        fontSize: 12,
+                        fontFamily: fonts.medium,
+                        color: active ? tokens.accent : tokens.mutedText,
+                      }}
+                    >
+                      {u === 'seconds' ? 'Seconds' : 'Reps'}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+            <Pressable
+              style={[styles.primaryButton, { backgroundColor: tokens.primaryButton }]}
+              onPress={() => addSectionExercise(kind)}
+            >
+              <Plus size={16} color={tokens.primaryButtonText} />
+              <Text
+                style={[
+                  styles.primaryButtonText,
+                  { color: tokens.primaryButtonText },
+                ]}
+              >
+                Add {title} Exercise
+              </Text>
+            </Pressable>
+          </View>
+        )}
+
+        {exercises.length === 0 ? (
+          <Text style={[styles.cardBody, { color: tokens.mutedText }]}>
+            No {title.toLowerCase()} exercises yet. Tap + or add in Plan.
+          </Text>
+        ) : (
+          exercises.map((ex) => {
+            const logged = setsMap[ex.name] ?? [];
+            const repsVal = repsMap[ex.name] ?? String(ex.targetReps);
+            const unitLabel = ex.unit === 'seconds' ? 'sec' : 'reps';
+
+            return (
+              <View
+                key={ex.id}
+                style={[
+                  styles.exerciseBox,
+                  { backgroundColor: tokens.surfaceElevated },
+                ]}
+              >
+                <View style={styles.exerciseTop}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.exerciseName, { color: tokens.ink }]}>
+                      {ex.name}
+                    </Text>
+                    <Text style={[styles.exerciseMeta, { color: tokens.mutedText }]}>
+                      Target: {ex.targetReps} {unitLabel}
+                    </Text>
+                  </View>
+                  {logged.length > 0 && (
+                    <Pressable
+                      onPress={() => removeLastSectionSet(kind, ex.name)}
+                      style={[
+                        styles.circleAction,
+                        { backgroundColor: tokens.surface, marginRight: 6 },
+                      ]}
+                    >
+                      <RotateCcw size={14} color={tokens.mutedText} />
+                    </Pressable>
+                  )}
+                  <Pressable
+                    onPress={() => removeSectionExercise(kind, ex.id, ex.name)}
+                    style={[styles.circleAction, { backgroundColor: tokens.surface }]}
+                  >
+                    <Trash2 size={14} color={tokens.mutedText} />
+                  </Pressable>
+                </View>
+
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.xs }}>
+                  <TextInput
+                    style={[
+                      styles.input,
+                      {
+                        flex: 1,
+                        backgroundColor: tokens.surface,
+                        color: tokens.ink,
+                        borderColor: tokens.border,
+                      },
+                    ]}
+                    placeholder={ex.unit === 'seconds' ? 'Seconds' : 'Reps'}
+                    placeholderTextColor={tokens.mutedText}
+                    keyboardType="numeric"
+                    value={repsVal}
+                    onChangeText={(t) =>
+                      setSectionRepsInputs((prev) => ({
+                        ...prev,
+                        [kind]: { ...prev[kind], [ex.name]: t },
+                      }))
+                    }
+                  />
+                  <Pressable
+                    onPress={() =>
+                      addSectionSet(
+                        kind,
+                        ex.name,
+                        Math.max(1, parseInt(repsVal, 10) || ex.targetReps)
+                      )
+                    }
+                    style={[
+                      styles.circleAction,
+                      { backgroundColor: tokens.primaryButton },
+                    ]}
+                  >
+                    <Plus size={16} color={tokens.primaryButtonText} />
+                  </Pressable>
+                </View>
+
+                {logged.length > 0 && (
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs }}>
+                    {logged.map((reps, idx) => (
+                      <View
+                        key={`${ex.id}-${kind}-${idx}`}
+                        style={{
+                          paddingHorizontal: 10,
+                          paddingVertical: 4,
+                          borderRadius: radii.sm,
+                          backgroundColor: tokens.surface,
+                        }}
+                      >
+                        <Text
+                          style={{
+                            fontSize: 12,
+                            fontFamily: fonts.medium,
+                            color: tokens.ink,
+                          }}
+                        >
+                          {reps} {unitLabel}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+                )}
+              </View>
+            );
+          })
+        )}
+      </View>
+    );
+  };
 
   useEffect(() => {
     if (!startedAt) {
@@ -194,22 +524,6 @@ export default function TodayScreen() {
       } catch {
         return getCache<PlanDayRow | null>(cacheKey);
       }
-    },
-  });
-
-  const { data: history, isLoading: historyLoading } = useQuery({
-    queryKey: ['workout_history', user?.id],
-    enabled: !!user?.id,
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from('workout_sessions')
-        .select('id, date, started_at, ended_at, duration_seconds, calories_burnt_est, plan_days(workout_name), session_sets(id)')
-        .eq('user_id', user!.id)
-        .not('ended_at', 'is', null)
-        .order('started_at', { ascending: false })
-        .limit(10);
-      if (error) throw error;
-      return (data ?? []) as unknown as SessionHistoryRow[];
     },
   });
 
@@ -296,7 +610,7 @@ export default function TodayScreen() {
     },
     onSuccess: () => {
       resetWorkout();
-      setStatusMessage('Workout finished and saved.');
+      setStatusMessage('Workout finished and saved. Check Recent Sessions in Settings.');
       queryClient.invalidateQueries({ queryKey: ['workout_history', user?.id] });
     },
     onError: (err: Error) => setStatusMessage(err.message),
@@ -351,7 +665,7 @@ export default function TodayScreen() {
     onSuccess: () => {
       setShowManual(false);
       resetWorkout();
-      setStatusMessage('Manual workout session saved.');
+      setStatusMessage('Manual workout session saved. Check Recent Sessions in Settings.');
       queryClient.invalidateQueries({ queryKey: ['workout_history', user?.id] });
     },
     onError: (err: Error) => setStatusMessage(err.message),
@@ -376,420 +690,374 @@ export default function TodayScreen() {
         style={{ flex: 1 }}
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
-      <ScrollView
-        contentContainerStyle={styles.scrollContent}
-        showsVerticalScrollIndicator={false}
-        keyboardShouldPersistTaps="handled"
-      >
-        <Text style={[styles.heading, { color: tokens.ink }]}>Today</Text>
+        <ScrollView
+          contentContainerStyle={styles.scrollContent}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+        >
+          <Text style={[styles.heading, { color: tokens.ink }]}>Today</Text>
 
-        {/* Active Timer Stat Chip Bar */}
-        {activeSessionId ? (
-          <View style={[styles.statBar, { backgroundColor: tokens.navBackground }]}>
-            <View style={styles.statChip}>
-              <Clock size={15} color={tokens.accent} />
-              <Text style={styles.statChipText}>
-                {formatDuration(elapsedSeconds)}
-              </Text>
-            </View>
-            <View style={styles.statChip}>
-              <Dumbbell size={15} color={tokens.accent} />
-              <Text style={styles.statChipText}>
-                {totalSetsLogged} {totalSetsLogged === 1 ? 'set' : 'sets'}
-              </Text>
-            </View>
-            <Pressable
-              style={[styles.finishChipBtn, { backgroundColor: tokens.accent }]}
-              onPress={() => finishMutation.mutate()}
-              disabled={finishMutation.isPending}
-            >
-              <Check size={16} color="#FFFFFF" />
-            </Pressable>
-          </View>
-        ) : null}
-
-        {/* Rest Timer Bar */}
-        {activeSessionId ? (
-          <View style={[styles.card, { backgroundColor: tokens.surface, paddingVertical: spacing.md }]}>
-            <View style={styles.restRow}>
+          {/* Active Timer Stat Chip Bar */}
+          {activeSessionId ? (
+            <View style={[styles.statBar, { backgroundColor: tokens.navBackground }]}>
               <View style={styles.statChip}>
-                <Timer size={18} color={tokens.accent} />
-                <Text style={[styles.cardTitle, { color: tokens.ink }]}>
-                  {restSecondsLeft > 0
-                    ? `Rest: ${formatDuration(restSecondsLeft)}`
-                    : 'Rest Timer'}
+                <Clock size={15} color={tokens.accent} />
+                <Text style={styles.statChipText}>
+                  {formatDuration(elapsedSeconds)}
                 </Text>
               </View>
-              <View style={styles.restPresets}>
-                {[45, 60, 90].map((sec) => (
-                  <Pressable
-                    key={sec}
-                    onPress={() => setRestDuration(sec)}
-                    style={[
-                      styles.presetPill,
-                      {
-                        backgroundColor:
-                          restDuration === sec
-                            ? tokens.accentSoft
-                            : tokens.surfaceElevated,
-                      },
-                    ]}
-                  >
-                    <Text
+              <View style={styles.statChip}>
+                <Dumbbell size={15} color={tokens.accent} />
+                <Text style={styles.statChipText}>
+                  {totalSetsLogged} {totalSetsLogged === 1 ? 'set' : 'sets'}
+                </Text>
+              </View>
+            </View>
+          ) : null}
+
+          {/* Rest Timer Bar */}
+          {activeSessionId ? (
+            <View style={[styles.card, { backgroundColor: tokens.surface, paddingVertical: spacing.md }]}>
+              <View style={{ gap: spacing.sm }}>
+                <View style={styles.statChip}>
+                  <Timer size={18} color={tokens.accent} />
+                  <Text style={[styles.cardTitle, { color: tokens.ink }]}>
+                    {restSecondsLeft > 0
+                      ? `Rest: ${formatDuration(restSecondsLeft)}`
+                      : 'Rest Timer'}
+                  </Text>
+                </View>
+                <View style={[styles.restPresets, { flexWrap: 'wrap' }]}>
+                  {[45, 60, 90].map((sec) => (
+                    <Pressable
+                      key={sec}
+                      onPress={() => setRestDuration(sec)}
                       style={[
-                        styles.presetText,
+                        styles.presetPill,
                         {
-                          color:
+                          backgroundColor:
                             restDuration === sec
-                              ? tokens.accent
-                              : tokens.mutedText,
+                              ? tokens.accentSoft
+                              : tokens.surfaceElevated,
                         },
                       ]}
                     >
-                      {sec}s
-                    </Text>
-                  </Pressable>
-                ))}
-                {restSecondsLeft > 0 ? (
-                  <Pressable
-                    onPress={stopRestTimer}
-                    style={[
-                      styles.circleAction,
-                      { backgroundColor: tokens.dangerSoft },
-                    ]}
-                    accessibilityLabel="Stop rest timer"
-                  >
-                    <X size={14} color={tokens.danger} />
-                  </Pressable>
-                ) : (
-                  <Pressable
-                    onPress={() => startRestTimer(restDuration)}
-                    style={[
-                      styles.presetPill,
-                      { backgroundColor: tokens.accent },
-                    ]}
-                  >
-                    <Text style={[styles.presetText, { color: '#FFFFFF' }]}>
-                      Rest
-                    </Text>
-                  </Pressable>
-                )}
-              </View>
-            </View>
-          </View>
-        ) : null}
-
-        {/* Today's Plan Card */}
-        {!todayPlan ? (
-          <View style={[styles.card, { backgroundColor: tokens.surface }]}>
-            <Text style={[styles.cardTitle, { color: tokens.ink }]}>
-              No workout planned for today
-            </Text>
-            <Text style={[styles.cardBody, { color: tokens.mutedText }]}>
-              Set up your weekly schedule in the Plan tab.
-            </Text>
-            <Pressable
-              style={[
-                styles.secondaryButton,
-                { backgroundColor: tokens.secondaryButton },
-              ]}
-              onPress={() => router.push('/(tabs)/plan')}
-            >
-              <Text
-                style={[
-                  styles.secondaryButtonText,
-                  { color: tokens.secondaryButtonText },
-                ]}
-              >
-                Open Weekly Plan
-              </Text>
-            </Pressable>
-          </View>
-        ) : todayPlan.is_rest_day ? (
-          <View style={[styles.card, { backgroundColor: tokens.surface }]}>
-            <Text style={[styles.cardTitle, { color: tokens.ink }]}>
-              {todayPlan.workout_name || 'Rest Day'}
-            </Text>
-            <Text style={[styles.cardBody, { color: tokens.mutedText }]}>
-              Scheduled rest day. Recover and hit your nutrition targets.
-            </Text>
-          </View>
-        ) : (
-          <View style={[styles.card, { backgroundColor: tokens.surface }]}>
-            <View style={styles.cardHeader}>
-              <View style={[styles.iconBadge, { backgroundColor: tokens.accentSoft }]}>
-                <Dumbbell size={18} color={tokens.accent} />
-              </View>
-              <Text style={[styles.cardTitle, { color: tokens.ink }]}>
-                {todayPlan.workout_name || 'Workout'}
-              </Text>
-            </View>
-
-            {!activeSessionId ? (
-              <Pressable
-                style={[
-                  styles.primaryButton,
-                  { backgroundColor: tokens.primaryButton },
-                ]}
-                onPress={() => startMutation.mutate()}
-                disabled={startMutation.isPending}
-              >
-                <Play size={16} color={tokens.primaryButtonText} />
-                <Text
-                  style={[
-                    styles.primaryButtonText,
-                    { color: tokens.primaryButtonText },
-                  ]}
-                >
-                  Start Workout
-                </Text>
-              </Pressable>
-            ) : (
-              <Pressable
-                style={[
-                  styles.primaryButton,
-                  { backgroundColor: tokens.primaryButton },
-                ]}
-                onPress={() => finishMutation.mutate()}
-                disabled={finishMutation.isPending}
-              >
-                <Check size={16} color={tokens.primaryButtonText} />
-                <Text
-                  style={[
-                    styles.primaryButtonText,
-                    { color: tokens.primaryButtonText },
-                  ]}
-                >
-                  Finish Workout
-                </Text>
-              </Pressable>
-            )}
-
-            {/* Exercises List */}
-            {todayPlan.plan_exercises.length === 0 ? (
-              <Text style={[styles.cardBody, { color: tokens.mutedText }]}>
-                No exercises in today&apos;s plan.
-              </Text>
-            ) : (
-              todayPlan.plan_exercises.map((ex) => {
-                const logged = setsByExercise[ex.name] ?? [];
-                const repsVal = repsInputs[ex.name] ?? String(ex.target_reps);
-
-                return (
-                  <View
-                    key={ex.id}
-                    style={[
-                      styles.exerciseBox,
-                      { backgroundColor: tokens.surfaceElevated },
-                    ]}
-                  >
-                    <View style={styles.exerciseTop}>
-                      <View style={{ flex: 1 }}>
-                        <Text style={[styles.exerciseName, { color: tokens.ink }]}>
-                          {ex.name}
-                        </Text>
-                        <Text style={[styles.exerciseMeta, { color: tokens.mutedText }]}>
-                          Target: {ex.target_sets} x {ex.target_reps}
-                        </Text>
-                      </View>
-                      {logged.length > 0 ? (
-                        <Pressable
-                          onPress={() => removeLastSet(ex.name)}
-                          style={[
-                            styles.circleAction,
-                            { backgroundColor: tokens.surface },
-                          ]}
-                          accessibilityLabel="Undo last set"
-                        >
-                          <RotateCcw size={15} color={tokens.mutedText} />
-                        </Pressable>
-                      ) : null}
-                    </View>
-
-                    {logged.map((s) => (
                       <Text
-                        key={s.setNumber}
-                        style={[styles.loggedSetText, { color: tokens.ink }]}
+                        style={[
+                          styles.presetText,
+                          {
+                            color:
+                              restDuration === sec
+                                ? tokens.accent
+                                : tokens.mutedText,
+                          },
+                        ]}
                       >
-                        Set {s.setNumber}: {s.reps} reps
+                        {sec}s
                       </Text>
-                    ))}
+                    </Pressable>
+                  ))}
+                  {restSecondsLeft > 0 ? (
+                    <Pressable
+                      onPress={stopRestTimer}
+                      style={[
+                        styles.presetPill,
+                        { backgroundColor: tokens.dangerSoft },
+                      ]}
+                      accessibilityLabel="Stop rest timer"
+                    >
+                      <Text style={{ color: tokens.danger, fontSize: 12, fontWeight: '600' }}>Stop</Text>
+                    </Pressable>
+                  ) : (
+                    <Pressable
+                      onPress={() => startRestTimer(restDuration)}
+                      style={[
+                        styles.presetPill,
+                        { backgroundColor: tokens.accent },
+                      ]}
+                    >
+                      <Text style={[styles.presetText, { color: '#FFFFFF' }]}>
+                        Rest
+                      </Text>
+                    </Pressable>
+                  )}
+                </View>
+              </View>
+            </View>
+          ) : null}
 
-                    {activeSessionId ? (
-                      <View style={styles.setInputRow}>
-                        <TextInput
-                          style={[
-                            styles.smallInput,
-                            {
-                              backgroundColor: tokens.surface,
-                              borderColor: tokens.border,
-                              color: tokens.ink,
-                            },
-                          ]}
-                          value={repsVal}
-                          onChangeText={(v) =>
-                            setRepsInputs((prev) => ({ ...prev, [ex.name]: v }))
-                          }
-                          placeholder="Reps"
-                          placeholderTextColor={tokens.mutedText}
-                          keyboardType="numeric"
-                        />
-                        <Pressable
-                          style={[
-                            styles.logSetBtn,
-                            { backgroundColor: tokens.ink },
-                          ]}
-                          onPress={() => {
-                            const r = Math.max(0, parseInt(repsVal, 10) || 0);
-                            addSet(ex.name, r, 0);
-                          }}
-                        >
-                          <Plus size={15} color={tokens.surface} />
-                          <Text
-                            style={[
-                              styles.logSetBtnText,
-                              { color: tokens.surface },
-                            ]}
-                          >
-                            Set
-                          </Text>
-                        </Pressable>
-                      </View>
-                    ) : null}
-                  </View>
-                );
-              })
-            )}
+          {/* Today's Plan Card */}
+          {activeSessionId ? renderRoutineSection('warmup') : null}
 
-            {/* Manual Time Entry Toggle */}
-            {!activeSessionId ? (
+          {!todayPlan ? (
+            <View style={[styles.card, { backgroundColor: tokens.surface }]}>
+              <Text style={[styles.cardTitle, { color: tokens.ink }]}>
+                No workout planned for today
+              </Text>
+              <Text style={[styles.cardBody, { color: tokens.mutedText }]}>
+                Set up your weekly schedule in the Plan tab.
+              </Text>
               <Pressable
-                style={styles.linkBtn}
-                onPress={() => setShowManual((v) => !v)}
+                style={[
+                  styles.secondaryButton,
+                  { backgroundColor: tokens.secondaryButton },
+                ]}
+                onPress={() => router.push('/(tabs)/plan')}
               >
-                <Text style={[styles.linkBtnText, { color: tokens.accent }]}>
-                  {showManual
-                    ? 'Hide manual time entry'
-                    : 'Forgot to press Start? Enter times manually'}
+                <Text
+                  style={[
+                    styles.secondaryButtonText,
+                    { color: tokens.secondaryButtonText },
+                  ]}
+                >
+                  Open Weekly Plan
                 </Text>
               </Pressable>
-            ) : null}
-
-            {showManual && !activeSessionId ? (
-              <View style={styles.manualBox}>
-                <View style={styles.row}>
-                  <View style={styles.halfField}>
-                    <Text style={[styles.label, { color: tokens.mutedText }]}>
-                      Start (HH:MM)
-                    </Text>
-                    <TextInput
-                      style={[
-                        styles.input,
-                        {
-                          backgroundColor: tokens.surfaceElevated,
-                          borderColor: tokens.border,
-                          color: tokens.ink,
-                        },
-                      ]}
-                      value={manualStart}
-                      onChangeText={setManualStart}
-                      placeholder="07:00"
-                      placeholderTextColor={tokens.mutedText}
-                    />
-                  </View>
-                  <View style={styles.halfField}>
-                    <Text style={[styles.label, { color: tokens.mutedText }]}>
-                      End (HH:MM)
-                    </Text>
-                    <TextInput
-                      style={[
-                        styles.input,
-                        {
-                          backgroundColor: tokens.surfaceElevated,
-                          borderColor: tokens.border,
-                          color: tokens.ink,
-                        },
-                      ]}
-                      value={manualEnd}
-                      onChangeText={setManualEnd}
-                      placeholder="07:45"
-                      placeholderTextColor={tokens.mutedText}
-                    />
-                  </View>
+            </View>
+          ) : todayPlan.is_rest_day ? (
+            <View style={[styles.card, { backgroundColor: tokens.surface }]}>
+              <Text style={[styles.cardTitle, { color: tokens.ink }]}>
+                {todayPlan.workout_name || 'Rest Day'}
+              </Text>
+              <Text style={[styles.cardBody, { color: tokens.mutedText }]}>
+                Scheduled rest day. Recover and hit your nutrition targets.
+              </Text>
+            </View>
+          ) : (
+            <View style={[styles.card, { backgroundColor: tokens.surface }]}>
+              <View style={styles.cardHeader}>
+                <View style={[styles.iconBadge, { backgroundColor: tokens.accentSoft }]}>
+                  <Dumbbell size={18} color={tokens.accent} />
                 </View>
+                <Text style={[styles.cardTitle, { color: tokens.ink }]}>
+                  {todayPlan.workout_name || 'Workout'}
+                </Text>
+              </View>
+
+              {!activeSessionId ? (
                 <Pressable
                   style={[
-                    styles.secondaryButton,
-                    { backgroundColor: tokens.secondaryButton },
+                    styles.primaryButton,
+                    { backgroundColor: tokens.primaryButton },
                   ]}
-                  onPress={() => manualSaveMutation.mutate()}
-                  disabled={manualSaveMutation.isPending}
+                  onPress={() => startMutation.mutate()}
+                  disabled={startMutation.isPending}
+                >
+                  <Play size={16} color={tokens.primaryButtonText} />
+                  <Text
+                    style={[
+                      styles.primaryButtonText,
+                      { color: tokens.primaryButtonText },
+                    ]}
+                  >
+                    Start Workout
+                  </Text>
+                </Pressable>
+              ) : null}
+
+              {/* Exercises List */}
+              {todayPlan.plan_exercises.length === 0 ? (
+                <Text style={[styles.cardBody, { color: tokens.mutedText }]}>
+                  No exercises in today&apos;s plan.
+                </Text>
+              ) : (
+                todayPlan.plan_exercises.map((ex) => {
+                  const logged = setsByExercise[ex.name] ?? [];
+                  const repsVal = repsInputs[ex.name] ?? String(ex.target_reps);
+
+                  return (
+                    <View
+                      key={ex.id}
+                      style={[
+                        styles.exerciseBox,
+                        { backgroundColor: tokens.surfaceElevated },
+                      ]}
+                    >
+                      <View style={styles.exerciseTop}>
+                        <View style={{ flex: 1 }}>
+                          <Text style={[styles.exerciseName, { color: tokens.ink }]}>
+                            {ex.name}
+                          </Text>
+                          <Text style={[styles.exerciseMeta, { color: tokens.mutedText }]}>
+                            Target: {ex.target_sets} x {ex.target_reps}
+                          </Text>
+                        </View>
+                        {logged.length > 0 ? (
+                          <Pressable
+                            onPress={() => removeLastSet(ex.name)}
+                            style={[
+                              styles.circleAction,
+                              { backgroundColor: tokens.surface },
+                            ]}
+                            accessibilityLabel="Undo last set"
+                          >
+                            <RotateCcw size={15} color={tokens.mutedText} />
+                          </Pressable>
+                        ) : null}
+                      </View>
+
+                      {logged.map((s) => (
+                        <Text
+                          key={s.setNumber}
+                          style={[styles.loggedSetText, { color: tokens.ink }]}
+                        >
+                          Set {s.setNumber}: {s.reps} reps
+                        </Text>
+                      ))}
+
+                      {activeSessionId ? (
+                        <View style={styles.setInputRow}>
+                          <TextInput
+                            style={[
+                              styles.smallInput,
+                              {
+                                backgroundColor: tokens.surface,
+                                borderColor: tokens.border,
+                                color: tokens.ink,
+                              },
+                            ]}
+                            value={repsVal}
+                            onChangeText={(v) =>
+                              setRepsInputs((prev) => ({ ...prev, [ex.name]: v }))
+                            }
+                            placeholder="Reps"
+                            placeholderTextColor={tokens.mutedText}
+                            keyboardType="numeric"
+                          />
+                          <Pressable
+                            style={[
+                              styles.logSetBtn,
+                              { backgroundColor: tokens.ink },
+                            ]}
+                            onPress={() => {
+                              const r = Math.max(0, parseInt(repsVal, 10) || 0);
+                              addSet(ex.name, r, 0);
+                            }}
+                          >
+                            <Plus size={15} color={tokens.surface} />
+                            <Text
+                              style={[
+                                styles.logSetBtnText,
+                                { color: tokens.surface },
+                              ]}
+                            >
+                              Set
+                            </Text>
+                          </Pressable>
+                        </View>
+                      ) : null}
+                    </View>
+                  );
+                })
+              )}
+
+              {activeSessionId ? renderRoutineSection('cooldown') : null}
+
+              {activeSessionId ? (
+                <Pressable
+                  style={[
+                    styles.primaryButton,
+                    { backgroundColor: tokens.primaryButton, marginTop: spacing.md },
+                  ]}
+                  onPress={() => finishMutation.mutate()}
+                  disabled={finishMutation.isPending}
                 >
                   <Text
                     style={[
-                      styles.secondaryButtonText,
-                      { color: tokens.secondaryButtonText },
+                      styles.primaryButtonText,
+                      { color: tokens.primaryButtonText },
                     ]}
                   >
-                    Save Manual Session
+                    Finish Workout
                   </Text>
                 </Pressable>
-              </View>
-            ) : null}
-          </View>
-        )}
+              ) : null}
 
-        {statusMessage ? (
-          <Text style={[styles.statusText, { color: tokens.accent }]}>
-            {statusMessage}
-          </Text>
-        ) : null}
-
-        {/* Recent History Card */}
-        <View style={[styles.card, { backgroundColor: tokens.surface }]}>
-          <View style={styles.cardHeader}>
-            <View style={[styles.iconBadge, { backgroundColor: tokens.accentSoft }]}>
-              <History size={18} color={tokens.accent} />
-            </View>
-            <Text style={[styles.cardTitle, { color: tokens.ink }]}>
-              Recent Sessions
-            </Text>
-          </View>
-
-          {historyLoading ? (
-            <ActivityIndicator color={tokens.accent} />
-          ) : !history || history.length === 0 ? (
-            <Text style={[styles.cardBody, { color: tokens.mutedText }]}>
-              No completed workouts yet.
-            </Text>
-          ) : (
-            history.map((item) => (
-              <View
-                key={item.id}
-                style={[
-                  styles.historyRow,
-                  { backgroundColor: tokens.surfaceElevated },
-                ]}
-              >
-                <View style={{ flex: 1 }}>
-                  <Text style={[styles.exerciseName, { color: tokens.ink }]}>
-                    {item.plan_days?.workout_name || 'Workout'}
+              {/* Manual Time Entry Toggle */}
+              {!activeSessionId ? (
+                <Pressable
+                  style={styles.linkBtn}
+                  onPress={() => setShowManual((v) => !v)}
+                >
+                  <Text style={[styles.linkBtnText, { color: tokens.accent }]}>
+                    {showManual
+                      ? 'Hide manual time entry'
+                      : 'Forgot to press Start? Enter times manually'}
                   </Text>
-                  <Text style={[styles.exerciseMeta, { color: tokens.mutedText }]}>
-                    {item.date} · {item.session_sets?.length ?? 0} sets
-                    {item.calories_burnt_est != null
-                      ? ` · ~${Math.round(item.calories_burnt_est)} kcal est.`
-                      : ''}
-                  </Text>
+                </Pressable>
+              ) : null}
+
+              {showManual && !activeSessionId ? (
+                <View style={styles.manualBox}>
+                  <View style={styles.row}>
+                    <View style={styles.halfField}>
+                      <Text style={[styles.label, { color: tokens.mutedText }]}>
+                        Start (HH:MM)
+                      </Text>
+                      <TextInput
+                        style={[
+                          styles.input,
+                          {
+                            backgroundColor: tokens.surfaceElevated,
+                            borderColor: tokens.border,
+                            color: tokens.ink,
+                          },
+                        ]}
+                        value={manualStart}
+                        onChangeText={setManualStart}
+                        placeholder="07:00"
+                        placeholderTextColor={tokens.mutedText}
+                      />
+                    </View>
+                    <View style={styles.halfField}>
+                      <Text style={[styles.label, { color: tokens.mutedText }]}>
+                        End (HH:MM)
+                      </Text>
+                      <TextInput
+                        style={[
+                          styles.input,
+                          {
+                            backgroundColor: tokens.surfaceElevated,
+                            borderColor: tokens.border,
+                            color: tokens.ink,
+                          },
+                        ]}
+                        value={manualEnd}
+                        onChangeText={setManualEnd}
+                        placeholder="07:45"
+                        placeholderTextColor={tokens.mutedText}
+                      />
+                    </View>
+                  </View>
+                  <Pressable
+                    style={[
+                      styles.secondaryButton,
+                      { backgroundColor: tokens.secondaryButton },
+                    ]}
+                    onPress={() => manualSaveMutation.mutate()}
+                    disabled={manualSaveMutation.isPending}
+                  >
+                    <Text
+                      style={[
+                        styles.secondaryButtonText,
+                        { color: tokens.secondaryButtonText },
+                      ]}
+                    >
+                      Save Manual Session
+                    </Text>
+                  </Pressable>
                 </View>
-                <Text style={[styles.durationBadge, { color: tokens.accent }]}>
-                  {formatDurationShort(item.duration_seconds)}
-                </Text>
-              </View>
-            ))
+              ) : null}
+            </View>
           )}
-        </View>
-      </ScrollView>
+
+          {statusMessage ? (
+            <Text style={[styles.statusText, { color: tokens.accent }]}>
+              {statusMessage}
+            </Text>
+          ) : null}
+
+        </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
   );

@@ -15,6 +15,12 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Calendar, Dumbbell, Plus, Trash2 } from 'lucide-react-native';
 import { reschedulePlanNotifications } from '../../lib/notifications';
+import {
+  loadDaySection,
+  RoutineSectionKind,
+  saveDaySection,
+  SectionExercise,
+} from '../../lib/routineSections';
 import { supabase } from '../../lib/supabase';
 import { useAuth } from '../../providers/AuthProvider';
 import { fonts, radii, spacing, useThemeTokens } from '../../theme/tokens';
@@ -52,6 +58,49 @@ export default function PlanScreen() {
 
   const todayDow = new Date().getDay();
   const [selectedDay, setSelectedDay] = useState<number>(todayDow);
+  const [warmupList, setWarmupList] = useState<SectionExercise[]>([]);
+  const [cooldownList, setCooldownList] = useState<SectionExercise[]>([]);
+  const [sectionDraftName, setSectionDraftName] = useState<Record<RoutineSectionKind, string>>({
+    warmup: '',
+    cooldown: '',
+  });
+  const [sectionDraftReps, setSectionDraftReps] = useState<Record<RoutineSectionKind, string>>({
+    warmup: '10',
+    cooldown: '10',
+  });
+  const [sectionDraftUnit, setSectionDraftUnit] = useState<
+    Record<RoutineSectionKind, 'reps' | 'seconds'>
+  >({
+    warmup: 'reps',
+    cooldown: 'reps',
+  });
+
+  useEffect(() => {
+    setWarmupList(loadDaySection('warmup', selectedDay));
+    setCooldownList(loadDaySection('cooldown', selectedDay));
+  }, [selectedDay]);
+
+  const addToSection = (kind: RoutineSectionKind) => {
+    const name = sectionDraftName[kind].trim();
+    if (!name) return;
+    const targetReps = Math.max(1, parseInt(sectionDraftReps[kind], 10) || 10);
+    const unit = sectionDraftUnit[kind];
+    const current = kind === 'warmup' ? warmupList : cooldownList;
+    const next = [...current, { id: `${Date.now()}`, name, targetReps, unit }];
+    if (kind === 'warmup') setWarmupList(next);
+    else setCooldownList(next);
+    saveDaySection(kind, selectedDay, next);
+    setSectionDraftName((prev) => ({ ...prev, [kind]: '' }));
+    setSectionDraftReps((prev) => ({ ...prev, [kind]: '10' }));
+  };
+
+  const removeFromSection = (kind: RoutineSectionKind, id: string) => {
+    const current = kind === 'warmup' ? warmupList : cooldownList;
+    const next = current.filter((item) => item.id !== id);
+    if (kind === 'warmup') setWarmupList(next);
+    else setCooldownList(next);
+    saveDaySection(kind, selectedDay, next);
+  };
   const [workoutName, setWorkoutName] = useState('');
   const [isRestDay, setIsRestDay] = useState(false);
   const [exercises, setExercises] = useState<PlanExercise[]>([]);
@@ -206,240 +255,366 @@ export default function PlanScreen() {
         style={{ flex: 1 }}
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
-      <ScrollView
-        contentContainerStyle={styles.scrollContent}
-        showsVerticalScrollIndicator={false}
-        keyboardShouldPersistTaps="handled"
-      >
-        <Text style={[styles.heading, { color: tokens.ink }]}>Weekly Plan</Text>
-        <Text style={[styles.subheading, { color: tokens.mutedText }]}>
-          Repeats weekly until edited.
-        </Text>
-
-        {/* Day Selector Pills */}
         <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.dayStrip}
+          contentContainerStyle={styles.scrollContent}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
         >
-          {DAYS_ORDER.map((day) => {
-            const active = day.dayOfWeek === selectedDay;
-            const saved = planDays?.find((d) => d.day_of_week === day.dayOfWeek);
-            return (
-              <Pressable
-                key={day.dayOfWeek}
-                onPress={() => setSelectedDay(day.dayOfWeek)}
-                style={[
-                  styles.dayPill,
-                  {
-                    backgroundColor: active ? tokens.ink : tokens.surface,
-                    borderColor: saved ? tokens.accent : tokens.border,
-                  },
-                ]}
-              >
-                <Text
+          <Text style={[styles.heading, { color: tokens.ink }]}>Weekly Plan</Text>
+          <Text style={[styles.subheading, { color: tokens.mutedText }]}>
+            Repeats weekly until edited.
+          </Text>
+
+          {/* Day Selector Pills */}
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.dayStrip}
+          >
+            {DAYS_ORDER.map((day) => {
+              const active = day.dayOfWeek === selectedDay;
+              const saved = planDays?.find((d) => d.day_of_week === day.dayOfWeek);
+              return (
+                <Pressable
+                  key={day.dayOfWeek}
+                  onPress={() => setSelectedDay(day.dayOfWeek)}
                   style={[
-                    styles.dayPillText,
-                    { color: active ? tokens.surface : tokens.ink },
+                    styles.dayPill,
+                    {
+                      backgroundColor: active ? tokens.ink : tokens.surface,
+                      borderColor: saved ? tokens.accent : tokens.border,
+                    },
                   ]}
                 >
-                  {day.short}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
+                  <Text
+                    style={[
+                      styles.dayPillText,
+                      { color: active ? tokens.surface : tokens.ink },
+                    ]}
+                  >
+                    {day.short}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
 
-        {/* Day Config Card */}
-        <View style={[styles.card, { backgroundColor: tokens.surface }]}>
-          <View style={styles.cardHeader}>
-            <View style={[styles.iconBadge, { backgroundColor: tokens.accentSoft }]}>
-              <Calendar size={18} color={tokens.accent} />
-            </View>
-            <Text style={[styles.cardTitle, { color: tokens.ink }]}>
-              {selectedDayInfo?.full}
-            </Text>
-          </View>
-
-          <View style={styles.switchRow}>
-            <Text style={[styles.label, { color: tokens.ink }]}>Rest Day</Text>
-            <Switch
-              value={isRestDay}
-              onValueChange={setIsRestDay}
-              trackColor={{ false: tokens.border, true: tokens.accent }}
-              thumbColor="#FFFFFF"
-            />
-          </View>
-
-          <Text style={[styles.label, { color: tokens.mutedText }]}>
-            Workout Name
-          </Text>
-          <TextInput
-            style={[
-              styles.input,
-              {
-                backgroundColor: tokens.surfaceElevated,
-                borderColor: tokens.border,
-                color: tokens.ink,
-              },
-            ]}
-            value={workoutName}
-            onChangeText={setWorkoutName}
-            placeholder={isRestDay ? 'Rest Day' : 'e.g. Push Day, Upper Body'}
-            placeholderTextColor={tokens.mutedText}
-          />
-        </View>
-
-        {/* Exercises Card */}
-        {!isRestDay ? (
+          {/* Day Config Card */}
           <View style={[styles.card, { backgroundColor: tokens.surface }]}>
             <View style={styles.cardHeader}>
               <View style={[styles.iconBadge, { backgroundColor: tokens.accentSoft }]}>
-                <Dumbbell size={18} color={tokens.accent} />
+                <Calendar size={18} color={tokens.accent} />
               </View>
               <Text style={[styles.cardTitle, { color: tokens.ink }]}>
-                Exercises ({exercises.length})
+                {selectedDayInfo?.full}
               </Text>
             </View>
 
-            {exercises.length === 0 ? (
-              <Text style={[styles.emptyText, { color: tokens.mutedText }]}>
-                No exercises added for this day yet.
-              </Text>
-            ) : (
-              exercises.map((ex, idx) => (
-                <View
-                  key={`${ex.name}-${idx}`}
-                  style={[
-                    styles.exerciseRow,
-                    { backgroundColor: tokens.surfaceElevated },
-                  ]}
-                >
-                  <View style={styles.exerciseInfo}>
-                    <Text style={[styles.exerciseName, { color: tokens.ink }]}>
-                      {ex.name}
-                    </Text>
-                    <Text style={[styles.exerciseMeta, { color: tokens.mutedText }]}>
-                      {ex.target_sets} sets x {ex.target_reps} reps
-                    </Text>
-                  </View>
-                  <Pressable
-                    onPress={() => handleRemoveExercise(idx)}
-                    style={[
-                      styles.circleAction,
-                      { backgroundColor: tokens.dangerSoft },
-                    ]}
-                    accessibilityLabel="Remove exercise"
-                  >
-                    <Trash2 size={16} color={tokens.danger} />
-                  </Pressable>
-                </View>
-              ))
-            )}
-
-            <View style={styles.addForm}>
-              <TextInput
-                style={[
-                  styles.input,
-                  {
-                    backgroundColor: tokens.surfaceElevated,
-                    borderColor: tokens.border,
-                    color: tokens.ink,
-                  },
-                ]}
-                value={newExName}
-                onChangeText={setNewExName}
-                placeholder="Exercise name (e.g. Bench Press)"
-                placeholderTextColor={tokens.mutedText}
+            <View style={styles.switchRow}>
+              <Text style={[styles.label, { color: tokens.ink }]}>Rest Day</Text>
+              <Switch
+                value={isRestDay}
+                onValueChange={setIsRestDay}
+                trackColor={{ false: tokens.border, true: tokens.accent }}
+                thumbColor="#FFFFFF"
               />
-              <View style={styles.row}>
-                <View style={styles.halfField}>
-                  <Text style={[styles.label, { color: tokens.mutedText }]}>
-                    Target Sets
-                  </Text>
-                  <TextInput
-                    style={[
-                      styles.input,
-                      {
-                        backgroundColor: tokens.surfaceElevated,
-                        borderColor: tokens.border,
-                        color: tokens.ink,
-                      },
-                    ]}
-                    value={newExSets}
-                    onChangeText={setNewExSets}
-                    keyboardType="numeric"
-                  />
-                </View>
-                <View style={styles.halfField}>
-                  <Text style={[styles.label, { color: tokens.mutedText }]}>
-                    Target Reps
-                  </Text>
-                  <TextInput
-                    style={[
-                      styles.input,
-                      {
-                        backgroundColor: tokens.surfaceElevated,
-                        borderColor: tokens.border,
-                        color: tokens.ink,
-                      },
-                    ]}
-                    value={newExReps}
-                    onChangeText={setNewExReps}
-                    keyboardType="numeric"
-                  />
-                </View>
-              </View>
-              <Pressable
-                style={[
-                  styles.secondaryButton,
-                  { backgroundColor: tokens.secondaryButton },
-                ]}
-                onPress={handleAddExercise}
-              >
-                <Plus size={16} color={tokens.secondaryButtonText} />
-                <Text
-                  style={[
-                    styles.secondaryButtonText,
-                    { color: tokens.secondaryButtonText },
-                  ]}
-                >
-                  Add Exercise
-                </Text>
-              </Pressable>
             </View>
-          </View>
-        ) : null}
 
-        {statusMessage ? (
-          <Text style={[styles.statusText, { color: tokens.accent }]}>
-            {statusMessage}
-          </Text>
-        ) : null}
-
-        <Pressable
-          style={[
-            styles.primaryButton,
-            { backgroundColor: tokens.primaryButton },
-            saveMutation.isPending && { opacity: 0.7 },
-          ]}
-          onPress={() => saveMutation.mutate()}
-          disabled={saveMutation.isPending}
-        >
-          {saveMutation.isPending ? (
-            <ActivityIndicator color={tokens.primaryButtonText} />
-          ) : (
-            <Text
-              style={[
-                styles.primaryButtonText,
-                { color: tokens.primaryButtonText },
-              ]}
-            >
-              Save {selectedDayInfo?.short} Plan
+            <Text style={[styles.label, { color: tokens.mutedText }]}>
+              Workout Name
             </Text>
-          )}
-        </Pressable>
-      </ScrollView>
+            <TextInput
+              style={[
+                styles.input,
+                {
+                  backgroundColor: tokens.surfaceElevated,
+                  borderColor: tokens.border,
+                  color: tokens.ink,
+                },
+              ]}
+              value={workoutName}
+              onChangeText={setWorkoutName}
+              placeholder={isRestDay ? 'Rest Day' : 'e.g. Push Day, Upper Body'}
+              placeholderTextColor={tokens.mutedText}
+            />
+          </View>
+
+          {/* Exercises Card */}
+          {!isRestDay ? (
+            <View style={[styles.card, { backgroundColor: tokens.surface }]}>
+              <View style={styles.cardHeader}>
+                <View style={[styles.iconBadge, { backgroundColor: tokens.accentSoft }]}>
+                  <Dumbbell size={18} color={tokens.accent} />
+                </View>
+                <Text style={[styles.cardTitle, { color: tokens.ink }]}>
+                  Exercises ({exercises.length})
+                </Text>
+              </View>
+
+              {exercises.length === 0 ? (
+                <Text style={[styles.emptyText, { color: tokens.mutedText }]}>
+                  No exercises added for this day yet.
+                </Text>
+              ) : (
+                exercises.map((ex, idx) => (
+                  <View
+                    key={`${ex.name}-${idx}`}
+                    style={[
+                      styles.exerciseRow,
+                      { backgroundColor: tokens.surfaceElevated },
+                    ]}
+                  >
+                    <View style={styles.exerciseInfo}>
+                      <Text style={[styles.exerciseName, { color: tokens.ink }]}>
+                        {ex.name}
+                      </Text>
+                      <Text style={[styles.exerciseMeta, { color: tokens.mutedText }]}>
+                        {ex.target_sets} sets x {ex.target_reps} reps
+                      </Text>
+                    </View>
+                    <Pressable
+                      onPress={() => handleRemoveExercise(idx)}
+                      style={[
+                        styles.circleAction,
+                        { backgroundColor: tokens.dangerSoft },
+                      ]}
+                      accessibilityLabel="Remove exercise"
+                    >
+                      <Trash2 size={16} color={tokens.danger} />
+                    </Pressable>
+                  </View>
+                ))
+              )}
+
+              <View style={styles.addForm}>
+                <TextInput
+                  style={[
+                    styles.input,
+                    {
+                      backgroundColor: tokens.surfaceElevated,
+                      borderColor: tokens.border,
+                      color: tokens.ink,
+                    },
+                  ]}
+                  value={newExName}
+                  onChangeText={setNewExName}
+                  placeholder="Exercise name (e.g. Bench Press)"
+                  placeholderTextColor={tokens.mutedText}
+                />
+                <View style={styles.row}>
+                  <View style={styles.halfField}>
+                    <Text style={[styles.label, { color: tokens.mutedText }]}>
+                      Target Sets
+                    </Text>
+                    <TextInput
+                      style={[
+                        styles.input,
+                        {
+                          backgroundColor: tokens.surfaceElevated,
+                          borderColor: tokens.border,
+                          color: tokens.ink,
+                        },
+                      ]}
+                      value={newExSets}
+                      onChangeText={setNewExSets}
+                      keyboardType="numeric"
+                    />
+                  </View>
+                  <View style={styles.halfField}>
+                    <Text style={[styles.label, { color: tokens.mutedText }]}>
+                      Target Reps
+                    </Text>
+                    <TextInput
+                      style={[
+                        styles.input,
+                        {
+                          backgroundColor: tokens.surfaceElevated,
+                          borderColor: tokens.border,
+                          color: tokens.ink,
+                        },
+                      ]}
+                      value={newExReps}
+                      onChangeText={setNewExReps}
+                      keyboardType="numeric"
+                    />
+                  </View>
+                </View>
+                <Pressable
+                  style={[
+                    styles.secondaryButton,
+                    { backgroundColor: tokens.secondaryButton },
+                  ]}
+                  onPress={handleAddExercise}
+                >
+                  <Plus size={16} color={tokens.secondaryButtonText} />
+                  <Text
+                    style={[
+                      styles.secondaryButtonText,
+                      { color: tokens.secondaryButtonText },
+                    ]}
+                  >
+                    Add Exercise
+                  </Text>
+                </Pressable>
+              </View>
+            </View>
+          ) : null}
+
+          {(['warmup', 'cooldown'] as RoutineSectionKind[]).map((kind) => {
+            const list = kind === 'warmup' ? warmupList : cooldownList;
+            const title = kind === 'warmup' ? 'Warm Up' : 'Cool Down';
+            return (
+              <View key={kind} style={[styles.card, { backgroundColor: tokens.surface }]}>
+                <Text style={[styles.cardTitle, { color: tokens.ink }]}>{title}</Text>
+                {list.length === 0 ? (
+                  <Text style={{ fontSize: 13, fontFamily: fonts.regular, color: tokens.mutedText }}>
+                    No {title.toLowerCase()} exercises for {selectedDayInfo?.short}.
+                  </Text>
+                ) : (
+                  list.map((item) => (
+                    <View
+                      key={item.id}
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        padding: spacing.sm,
+                        borderRadius: radii.md,
+                        backgroundColor: tokens.surfaceElevated,
+                      }}
+                    >
+                      <View style={{ flex: 1 }}>
+                        <Text style={[styles.exerciseName, { color: tokens.ink }]}>
+                          {item.name}
+                        </Text>
+                        <Text style={{ fontSize: 13, fontFamily: fonts.regular, color: tokens.mutedText }}>
+                          {item.targetReps} {item.unit === 'seconds' ? 'sec' : 'reps'}
+                        </Text>
+                      </View>
+                      <Pressable onPress={() => removeFromSection(kind, item.id)}>
+                        <Trash2 size={16} color={tokens.danger} />
+                      </Pressable>
+                    </View>
+                  ))
+                )}
+                <View style={{ flexDirection: 'row', gap: spacing.xs, marginTop: spacing.xs }}>
+                  <TextInput
+                    style={[
+                      styles.input,
+                      {
+                        flex: 2,
+                        backgroundColor: tokens.surfaceElevated,
+                        color: tokens.ink,
+                        borderColor: tokens.border,
+                      },
+                    ]}
+                    placeholder={`${title} exercise`}
+                    placeholderTextColor={tokens.mutedText}
+                    value={sectionDraftName[kind]}
+                    onChangeText={(t) =>
+                      setSectionDraftName((prev) => ({ ...prev, [kind]: t }))
+                    }
+                  />
+                  <TextInput
+                    style={[
+                      styles.input,
+                      {
+                        flex: 1,
+                        backgroundColor: tokens.surfaceElevated,
+                        color: tokens.ink,
+                        borderColor: tokens.border,
+                      },
+                    ]}
+                    placeholder={sectionDraftUnit[kind] === 'seconds' ? 'Seconds' : 'Reps'}
+                    placeholderTextColor={tokens.mutedText}
+                    keyboardType="numeric"
+                    value={sectionDraftReps[kind]}
+                    onChangeText={(t) =>
+                      setSectionDraftReps((prev) => ({ ...prev, [kind]: t }))
+                    }
+                  />
+                </View>
+                <View style={{ flexDirection: 'row', gap: spacing.xs }}>
+                  {(['reps', 'seconds'] as const).map((u) => {
+                    const active = sectionDraftUnit[kind] === u;
+                    return (
+                      <Pressable
+                        key={u}
+                        onPress={() =>
+                          setSectionDraftUnit((prev) => ({ ...prev, [kind]: u }))
+                        }
+                        style={{
+                          flex: 1,
+                          paddingVertical: 6,
+                          borderRadius: radii.sm,
+                          alignItems: 'center',
+                          backgroundColor: active
+                            ? tokens.accentSoft
+                            : tokens.surfaceElevated,
+                        }}
+                      >
+                        <Text
+                          style={{
+                            fontSize: 12,
+                            fontFamily: fonts.medium,
+                            color: active ? tokens.accent : tokens.mutedText,
+                          }}
+                        >
+                          {u === 'seconds' ? 'Seconds' : 'Reps'}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+                <Pressable
+                  style={[
+                    styles.secondaryButton,
+                    { backgroundColor: tokens.secondaryButton },
+                  ]}
+                  onPress={() => addToSection(kind)}
+                >
+                  <Plus size={16} color={tokens.secondaryButtonText} />
+                  <Text
+                    style={[
+                      styles.secondaryButtonText,
+                      { color: tokens.secondaryButtonText },
+                    ]}
+                  >
+                    Add {title}
+                  </Text>
+                </Pressable>
+              </View>
+            );
+          })}
+
+          {statusMessage ? (
+            <Text style={[styles.statusText, { color: tokens.accent }]}>
+              {statusMessage}
+            </Text>
+          ) : null}
+
+          <Pressable
+            style={[
+              styles.primaryButton,
+              { backgroundColor: tokens.primaryButton },
+              saveMutation.isPending && { opacity: 0.7 },
+            ]}
+            onPress={() => saveMutation.mutate()}
+            disabled={saveMutation.isPending}
+          >
+            {saveMutation.isPending ? (
+              <ActivityIndicator color={tokens.primaryButtonText} />
+            ) : (
+              <Text
+                style={[
+                  styles.primaryButtonText,
+                  { color: tokens.primaryButtonText },
+                ]}
+              >
+                Save {selectedDayInfo?.short} Plan
+              </Text>
+            )}
+          </Pressable>
+        </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
   );

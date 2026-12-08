@@ -12,7 +12,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, Bell, LogOut, Target, User as UserIcon } from 'lucide-react-native';
+import { AlertTriangle, Bell, History, LogOut, Target, User as UserIcon } from 'lucide-react-native';
 import { reschedulePlanNotifications } from '../../lib/notifications';
 import { supabase } from '../../lib/supabase';
 import {
@@ -46,9 +46,43 @@ const ACTIVITY_OPTIONS: ActivityLevel[] = [
   'very_active',
 ];
 
+interface SessionHistoryRow {
+  id: string;
+  date: string;
+  duration_seconds: number | null;
+  calories_burnt_est: number | null;
+  plan_days: { workout_name: string } | null;
+  session_sets: { id: string }[];
+}
+
+function formatDurationShort(totalSeconds: number | null): string {
+  if (!totalSeconds || totalSeconds <= 0) return '0m';
+  const mins = Math.round(totalSeconds / 60);
+  if (mins < 60) return `${mins}m`;
+  const hrs = Math.floor(mins / 60);
+  const rem = mins % 60;
+  return rem > 0 ? `${hrs}h ${rem}m` : `${hrs}h`;
+}
+
 export default function SettingsScreen() {
   const tokens = useThemeTokens();
   const { user, signOut } = useAuth();
+
+  const { data: history, isLoading: historyLoading } = useQuery({
+    queryKey: ['workout_history', user?.id],
+    enabled: !!user?.id,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('workout_sessions')
+        .select('id, date, duration_seconds, calories_burnt_est, plan_days(workout_name), session_sets(id)')
+        .eq('user_id', user!.id)
+        .not('ended_at', 'is', null)
+        .order('started_at', { ascending: false })
+        .limit(10);
+      if (error) throw error;
+      return (data ?? []) as unknown as SessionHistoryRow[];
+    },
+  });
   const queryClient = useQueryClient();
 
   const [age, setAge] = useState('25');
@@ -505,6 +539,52 @@ export default function SettingsScreen() {
             Sign Out
           </Text>
         </Pressable>
+      <View style={[styles.card, { backgroundColor: tokens.surface }]}>
+        <View style={styles.cardHeader}>
+          <View style={[styles.iconBadge, { backgroundColor: tokens.accentSoft }]}>
+            <History size={18} color={tokens.accent} />
+          </View>
+          <Text style={[styles.cardTitle, { color: tokens.ink }]}>
+            Recent Sessions
+          </Text>
+        </View>
+
+        {historyLoading ? (
+          <ActivityIndicator color={tokens.accent} />
+        ) : !history || history.length === 0 ? (
+          <Text style={{ fontSize: 13, fontFamily: fonts.regular, color: tokens.mutedText }}>
+            No completed workouts yet.
+          </Text>
+        ) : (
+          history.map((item) => (
+            <View
+              key={item.id}
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                padding: spacing.sm,
+                borderRadius: radii.md,
+                backgroundColor: tokens.surfaceElevated,
+              }}
+            >
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontSize: 14, fontFamily: fonts.semiBold, color: tokens.ink }}>
+                  {item.plan_days?.workout_name || 'Workout'}
+                </Text>
+                <Text style={{ fontSize: 12, fontFamily: fonts.regular, color: tokens.mutedText }}>
+                  {item.date} · {item.session_sets?.length ?? 0} sets
+                  {item.calories_burnt_est != null
+                    ? ` · ~${Math.round(item.calories_burnt_est)} kcal est.`
+                    : ''}
+                </Text>
+              </View>
+              <Text style={{ fontSize: 13, fontFamily: fonts.semiBold, color: tokens.accent }}>
+                {formatDurationShort(item.duration_seconds)}
+              </Text>
+            </View>
+          ))
+        )}
+      </View>
       </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>

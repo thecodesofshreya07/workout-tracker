@@ -4,7 +4,7 @@
     "slug": "evolvix",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/icon.jpg",
+    "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
     "scheme": "evolvix",
     "plugins": [
@@ -42,9 +42,7 @@
       "package": "com.workouttracker.app",
       "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
-        "foregroundImage": "./assets/android-icon-foreground.png",
-        "backgroundImage": "./assets/android-icon-background.png",
-        "monochromeImage": "./assets/android-icon-monochrome.png",
+        "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#16161A"
       },
       "predictiveBackGestureEnabled": false
