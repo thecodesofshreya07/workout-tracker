@@ -29,6 +29,7 @@ import {
 import {
   cancelNotificationById,
   scheduleRestNotification,
+  sendRestCompleteNow,
 } from '../../lib/notifications';
 import {
   DEFAULT_MET_TABLE,
@@ -479,10 +480,18 @@ export default function TodayScreen() {
   useEffect(() => {
     if (restSecondsLeft <= 0) return;
     const timer = setInterval(() => {
-      setRestSecondsLeft((prev) => (prev <= 1 ? 0 : prev - 1));
+      setRestSecondsLeft((prev) => {
+        if (prev <= 1) {
+          void cancelNotificationById(restNotifId);
+          setRestNotifId(null);
+          void sendRestCompleteNow();
+          return 0;
+        }
+        return prev - 1;
+      });
     }, 1000);
     return () => clearInterval(timer);
-  }, [restSecondsLeft]);
+  }, [restSecondsLeft, restNotifId]);
 
   const startRestTimer = async (seconds: number) => {
     await cancelNotificationById(restNotifId);

@@ -101,6 +101,21 @@ export async function scheduleRestNotification(
   return id;
 }
 
+export async function sendRestCompleteNow(): Promise<void> {
+  const granted = await ensureNotificationPermissions();
+  if (!granted) return;
+
+  await Notifications.scheduleNotificationAsync({
+    content: {
+      title: 'Rest Complete',
+      body: 'Rest is finished. Time for your next workout.',
+      data: { kind: 'rest-timer' },
+      ...(Platform.OS === 'android' ? { channelId: 'rest-timer' } : {}),
+    },
+    trigger: null,
+  });
+}
+
 export async function cancelNotificationById(id: string | null): Promise<void> {
   if (!id) return;
   try {
