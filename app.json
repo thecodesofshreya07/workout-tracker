@@ -11,6 +11,14 @@
       "expo-router",
       "expo-font",
       [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "backgroundColor": "#16161A",
+          "imageWidth": 200
+        }
+      ],
+      [
         "react-native-android-widget",
         {
           "widgets": [
@@ -34,10 +42,10 @@
       "package": "com.workouttracker.app",
       "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
-        "monochromeImage": "./assets/android-icon-monochrome.png"
+        "monochromeImage": "./assets/android-icon-monochrome.png",
+        "backgroundColor": "#16161A"
       },
       "predictiveBackGestureEnabled": false
     },
