@@ -64,7 +64,7 @@ export default function AuthScreen() {
       <View style={styles.inner}>
         <Text style={styles.appName}>Evolvix</Text>
         <Text style={styles.subtitle}>
-          Log training sessions, daily nutrition, and progress in one place.
+          Log training sessions, body weight, and progress in one place.
         </Text>
 
         <View style={styles.form}>
