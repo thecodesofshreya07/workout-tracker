@@ -94,8 +94,8 @@ export async function scheduleRestNotification(
       ...(Platform.OS === 'android' ? { channelId: 'rest-timer' } : {}),
     },
     trigger: {
-      type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
-      seconds,
+      type: Notifications.SchedulableTriggerInputTypes.DATE,
+      date: new Date(Date.now() + seconds * 1000),
     },
   });
   return id;
