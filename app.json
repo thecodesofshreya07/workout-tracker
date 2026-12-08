@@ -53,6 +53,16 @@
     },
     "web": {
       "favicon": "./assets/favicon.png"
+    },
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "fb9481aa-1d3e-42d2-8edf-1f67cfa15bef"
+      }
     }
   }
 }
